@@ -1,0 +1,58 @@
+pipeline {
+    agent any
+
+    environment {
+        DEPLOY_DIR = '/var/www/overdrive-customs'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main', url: 'https://github.com/faaizkhanM/overdriveCustoms.git'
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                sh '''
+                    composer install --no-interaction --prefer-dist --optimize-autoloader
+                    if [ -f "package.json" ]; then
+                        npm install || true
+                        npm run build || true
+                    fi
+                '''
+            }
+        }
+
+        stage('Test & Validate') {
+            steps {
+                sh '''
+                    cp -n .env.example .env || true
+                    php artisan key:generate
+                    php artisan test
+                '''
+            }
+        }
+
+        stage('Deploy to Local Directory') {
+            steps {
+                sh '''
+                    rsync -av --delete --exclude='.git' --exclude='node_modules' ./ ${DEPLOY_DIR}/
+                    cd ${DEPLOY_DIR}
+
+                    if [ ! -f ".env" ]; then
+                        cp .env.example .env
+                        php artisan key:generate
+                    fi
+
+                    php artisan config:cache
+                    php artisan route:cache
+                    php artisan view:cache
+
+                    chgrp -R www-data storage bootstrap/cache
+                    chmod -R 775 storage bootstrap/cache
+                '''
+            }
+        }
+    }
+}
